@@ -1,0 +1,70 @@
+name: Deploy Azure Function
+
+# Se déclenche :
+# - automatiquement sur push vers main (si scripts/azure_function/ change)
+# - manuellement depuis l'onglet Actions de GitHub
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/azure_function/**"
+      - ".github/workflows/deploy-function.yml"
+  workflow_dispatch:
+
+env:
+  AZURE_FUNCTIONAPP_NAME: func-recsys-8777
+  AZURE_FUNCTIONAPP_PACKAGE_PATH: "scripts/azure_function"
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  deploy:
+    name: Build + Deploy sur Azure
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      - name: Setup Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer les dépendances de la Function
+        run: |
+          cd ${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt --target=".python_packages/lib/site-packages"
+
+      - name: Login Azure (via Service Principal)
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Déployer la Function App
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ env.AZURE_FUNCTIONAPP_NAME }}
+          package: ${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}
+          scm-do-build-during-deployment: true
+          enable-oryx-build: true
+
+      - name: Tester l'endpoint /api/health
+        run: |
+          # Attendre que la Function redémarre
+          sleep 30
+          # Tester l'endpoint
+          response=$(curl -s -o /dev/null -w "%{http_code}" \
+            "https://${{ env.AZURE_FUNCTIONAPP_NAME }}.azurewebsites.net/api/health")
+          if [ "$response" = "200" ]; then
+            echo "✅ Function en ligne et opérationnelle"
+          else
+            echo "❌ La Function ne répond pas correctement (HTTP $response)"
+            exit 1
+          fi
+
+      - name: Logout Azure
+        if: always()
+        run: az logout
