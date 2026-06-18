@@ -1,0 +1,13 @@
+local.settings.json
+artifacts/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.conda/
+__azurite_db*__.json
+__blobstorage__/
+__queuestorage__/
+.python_packages/
+bin/
+obj/
